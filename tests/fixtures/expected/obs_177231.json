@@ -1,0 +1,9 @@
+{
+ "stationCode": "177231",
+ "observedAt": "2026-12-02T14:59:45.000Z",
+ "levelCm": -61,
+ "astroCm": -56,
+ "departureCm": -5,
+ "maxLevelCm": 84,
+ "maxDepartureCm": 4
+}
