@@ -9,7 +9,9 @@ Node 版 `aegis-lib-tide` の移植で、外部の開発者が自分のプログ
   解釈健全性 (parse-health) を満たさない応答は `ok=False` で返す
 - 巡回 (`source`): `TideSource.fetch_snapshots()` が観測点ごとの下書き
   (TideDraft) と、健全に取得できた観測点の集合 (fetched_scopes) を返す。
-  観測点単位の失敗はその観測点だけを見送る
+  観測点単位の失敗はその観測点だけを見送る。観測休止中などで観測値が
+  空の観測点は失敗ではなく「観測なし」として見送り、empty_scopes に
+  集める (変換は ok のまま value=None を返す。判断記録 38)
 - 型 (`types`): `TideEvent` / `TideDraft` / `TideStandardState`
   (dataclass。属性は snake_case、`to_dict()` が Node 版と同一の
   camelCase 辞書を返す)
@@ -69,7 +71,7 @@ for (const draft of snapshots.drafts) {
 ## テスト
 
 ```sh
-python -m unittest discover -s tests   # 17件 (変換9 + 巡回4 + 契約4)
+python -m unittest discover -s tests   # 23件 (変換12 + 巡回6 + 契約5)
 ```
 
 ローカル開発では未インストールでも回せるよう、テストが兄弟

@@ -118,9 +118,46 @@ class TideObsTest(unittest.TestCase):
         self.assertFalse(parse_tide_obs({**base, "station_code": "999999"}, "102331").ok)
         self.assertFalse(parse_tide_obs({**base, "interval": 0}, "102331").ok)
         self.assertFalse(parse_tide_obs({**base, "tide": [10, 11]}, "102331").ok)  # 長さ不一致
-        self.assertFalse(parse_tide_obs({**base, "tide": [], "departure": []}, "102331").ok)
-        self.assertFalse(parse_tide_obs({**base, "tide": [None], "departure": [None]}, "102331").ok)
         self.assertFalse(parse_tide_obs({**base, "tide": ["10"]}, "102331").ok)
+
+    def test_観測休止中の空ファイルは解釈失敗ではなく観測なしになる(self):
+        # 📌 2026-12-03 に実測した熊本 188604 の空ファイルそのまま
+        parsed = parse_tide_obs(fixture_json("obs_empty_188604.json"), "188604")
+        self.assertTrue(parsed.ok)
+        self.assertIsNone(parsed.value)
+
+    def test_片方だけ空の長さ不一致は解釈失敗のまま(self):
+        base = {
+            "time": "2026-12-03T00:00:00+09:00",
+            "station_code": "188604",
+            "interval": 15,
+        }
+        tide_empty = parse_tide_obs({**base, "tide": [], "departure": [1]}, "188604")
+        self.assertFalse(tide_empty.ok)
+        self.assertEqual(
+            tide_empty.reason, "観測値の配列長が想定と違います (tide 0 / departure 1)"
+        )
+        departure_empty = parse_tide_obs({**base, "tide": [10], "departure": []}, "188604")
+        self.assertFalse(departure_empty.ok)
+        self.assertEqual(
+            departure_empty.reason, "観測値の配列長が想定と違います (tide 1 / departure 0)"
+        )
+
+    def test_非空なのに全要素_none_は観測なしではなく解釈失敗のまま(self):
+        # 📌 出典の観測なしの形は「空配列」であって「全 None」では
+        # ない。形式変更を観測なしに化けさせない (判断記録 37・38)
+        parsed = parse_tide_obs(
+            {
+                "time": "2026-12-03T00:00:00+09:00",
+                "station_code": "188604",
+                "interval": 15,
+                "tide": [None, None],
+                "departure": [None, None],
+            },
+            "188604",
+        )
+        self.assertFalse(parsed.ok)
+        self.assertEqual(parsed.reason, "観測値に有効な観測点がありません")
 
 
 class StandardStateTest(unittest.TestCase):

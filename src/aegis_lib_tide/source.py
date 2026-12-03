@@ -11,6 +11,9 @@ Node 版 aegis-lib-tide の source.ts の移植。気象庁の防災サイトが
   全体を見送る (呼び出し側は前回状態を保持する)
 - 観測点単位の失敗はその観測点だけを見送り、他の観測点の更新は
   続ける (障害を「観測なし」と誤読しない)
+- 観測休止中で観測値が空の観測点 (判断記録 38) は失敗ではなく
+  観測なしとして見送り、empty_scopes に集める。失敗と同じく
+  取得済みスコープには入れないため、ストアは前回状態を保持する
 
 📌 Node 版との表現差: Node 版は同時取得 (既定16) の完了順に
 drafts を積むため順序は不定だが、本移植は観測点マスタの順序で
@@ -25,7 +28,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from aegis_lib_core import fetch_json as _core_fetch_json
-from aegis_lib_core import log_warn
+from aegis_lib_core import log_info, log_warn
 
 from .convert import (
     TIDE_AREA_URL,
@@ -76,6 +79,10 @@ class TideSnapshots:
     drafts: list[TideDraft] = field(default_factory=list)
     fetched_scopes: list[str] = field(default_factory=list)
     failures: list[TideFailure] = field(default_factory=list)
+    # 🌊 観測値が空だった観測点 (観測休止中など、その日の観測値が
+    # 公表されていない観測点。判断記録 38)。失敗ではないため
+    # failures には入れないが、取得済みスコープにも入れない
+    empty_scopes: list[str] = field(default_factory=list)
 
 
 class TideSource:
@@ -101,17 +108,25 @@ class TideSource:
         date_key = tide_date_key(time.value.time_iso)
         stations = master.value
 
-        def work(st: TideStationMaster) -> tuple[TideDraft | None, TideFailure | None]:
+        def work(
+            st: TideStationMaster,
+        ) -> tuple[TideDraft | None, TideFailure | None, str | None]:
             url = build_tide_obs_url(date_key, st.code)
             try:
                 obs = parse_tide_obs(self._fetch_json(url), st.code)
-                if not obs.ok or obs.value is None:
+                if not obs.ok:
                     log_warn(
                         f"潮位観測情報: 観測点 {st.code} ({st.name}) の観測値を解釈できませんでした "
                         f"(この観測点は見送ります): {obs.reason}",
                         "tide",
                     )
-                    return None, TideFailure(scope=st.code, message=obs.reason or "")
+                    return None, TideFailure(scope=st.code, message=obs.reason or ""), None
+                if obs.value is None:
+                    # 🌊 観測休止中などで観測値が公表されていない
+                    # 観測点 (判断記録 38)。失敗ではないため failures
+                    # には入れず、取得済みスコープにも入れない
+                    # (前回状態を保持)
+                    return None, None, st.code
                 o = obs.value
                 draft = TideDraft(
                     kind="tide",
@@ -140,7 +155,7 @@ class TideSource:
                     time=o.observed_at,
                     source_url=url,
                 )
-                return draft, None
+                return draft, None, None
             except Exception as err:  # noqa: BLE001 (Node 版も Error 以外を文字列化して記録する)
                 message = str(err)
                 log_warn(
@@ -148,18 +163,28 @@ class TideSource:
                     f"(この観測点は見送ります): {message}",
                     "tide",
                 )
-                return None, TideFailure(scope=st.code, message=message)
+                return None, TideFailure(scope=st.code, message=message), None
 
         snapshots = TideSnapshots()
         workers = max(1, min(self._concurrency, len(stations)))
         with ThreadPoolExecutor(max_workers=workers) as pool:
             # 📌 map は入力順に結果を返すため、drafts はマスタ順で決定的
-            for draft, failure in pool.map(work, stations):
+            for draft, failure, empty_code in pool.map(work, stations):
                 if draft is not None:
                     snapshots.drafts.append(draft)
                     snapshots.fetched_scopes.append(draft.station_code)
                 if failure is not None:
                     snapshots.failures.append(failure)
+                if empty_code is not None:
+                    snapshots.empty_scopes.append(empty_code)
+        if snapshots.empty_scopes:
+            # 📌 観測なしは定常的に起こるため、観測点ごとの WARN は
+            # 出さず巡回ごとに1行の INFO に集約する
+            log_info(
+                f"潮位観測情報: {len(snapshots.empty_scopes)} 件の観測点は観測値が公表されていません "
+                f"(観測休止中など、前回状態を保持します): {', '.join(sorted(snapshots.empty_scopes))}",
+                "tide",
+            )
         return snapshots
 
 

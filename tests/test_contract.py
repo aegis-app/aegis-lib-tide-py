@@ -55,6 +55,14 @@ class NodeContractTest(unittest.TestCase):
         self.assertTrue(parsed.ok)
         self.assertEqual(parsed.value.to_dict(), load(EXPECTED, "obs_177231.json"))
 
+    def test_観測休止中の空ファイルは_node版と同じく観測なしになる(self):
+        # 📌 Node 版の戻り値そのもの (value: null) を期待値として
+        # 固定する。包が健全で観測値だけが空 = 観測なし (判断記録 38)
+        parsed = parse_tide_obs(load(TIDE, "obs_empty_188604.json"), "188604")
+        self.assertTrue(parsed.ok)
+        actual = None if parsed.value is None else parsed.value.to_dict()
+        self.assertEqual(actual, load(EXPECTED, "obs_empty_188604.json"))
+
     def test_データ時刻と日付キーが_node版と一致する(self):
         parsed = parse_tide_time(load(TIDE, "tide_time.json"))
         self.assertTrue(parsed.ok)

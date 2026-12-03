@@ -315,12 +315,23 @@ class TideObs:
         }
 
 
-def parse_tide_obs(json_value: object, expected_code: str) -> TideParse[TideObs]:
+def parse_tide_obs(json_value: object, expected_code: str) -> TideParse[TideObs | None]:
     """観測値ファイルを読む。
 
     検証: 観測点コードの一致、間隔が正の数、tide / departure が
     同じ長さの配列で要素は数値か None、有効な観測 (両方が数値の
     点) が1つ以上あること。
+
+    📌 例外として、観測休止中の観測点は出典が包 (time /
+    station_code / interval) は健全なまま tide / departure を
+    両方とも空配列で返す (2026-12-03 に熊本 188604・浦河
+    102282・八代 188602 ほか9点で実測)。これは「その日は観測
+    値が公表されていない」正当な状態であり、解釈失敗では
+    なく value=None (観測なし) として返す (判断記録 38)。
+    包の検証を通った後の空だけを観測なしと認めるため、形式
+    変更が空に化けることはない。非空なのに全要素 None の
+    ファイルは出典の観測なしの形ではないため、従来どおり
+    解釈失敗にする (判断記録 37)
     """
     if not isinstance(json_value, dict):
         return _fail("観測値がオブジェクトではありません")
@@ -337,8 +348,12 @@ def parse_tide_obs(json_value: object, expected_code: str) -> TideParse[TideObs]
     departure = rec.get("departure")
     if not isinstance(tide, list) or not isinstance(departure, list):
         return _fail("観測値の tide / departure が配列ではありません")
-    if len(tide) != len(departure) or len(tide) == 0 or len(tide) > 200000:
+    if len(tide) != len(departure) or len(tide) > 200000:
         return _fail(f"観測値の配列長が想定と違います (tide {len(tide)} / departure {len(departure)})")
+    if len(tide) == 0:
+        # 🌊 観測休止中の観測点: 包は健全で観測値だけが空 =
+        # その日の観測値が公表されていない (観測なし)
+        return TideParse(ok=True, value=None)
     latest_idx = -1
     max_level = -math.inf
     max_departure = -math.inf
