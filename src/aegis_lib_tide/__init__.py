@@ -53,4 +53,4 @@ __all__ = [
     "tide_standard_state",
 ]
 
-__version__ = "0.1.0"
+__version__ = "0.1.2"
