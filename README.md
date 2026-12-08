@@ -3,7 +3,7 @@
 潮位観測情報 (気象庁「潮位観測情報」) の取り込みライブラリの Python 版。
 Node 版 `aegis-lib-tide` の移植で、外部の開発者が自分のプログラムへ
 解析処理を組み込めるよう、両言語で同じ挙動を提供する (二言語方針は
-`../SPLIT-PLAN.md` 参照)。
+`https://github.com/aegis-app/aegis-lib-core/blob/main/SPLIT-PLAN.md` 参照)。
 
 - 変換 (`convert`): データ時刻・観測点マスタ・観測値 JSON の構造化解釈。
   解釈健全性 (parse-health) を満たさない応答は `ok=False` で返す
